@@ -1,6 +1,10 @@
 {
   "domain": "arome_solar_forecast",
   "name": "AROME Solar Forecast",
+  "categories": [
+    "energy.solar_batteries",
+    "weather_alerts.forecasts"
+  ],
   "codeowners": [
     "@MariusTechLab"
   ],
