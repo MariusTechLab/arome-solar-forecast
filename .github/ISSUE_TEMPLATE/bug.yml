@@ -1,0 +1,27 @@
+name: Bug / Problème
+description: Something does not work / Quelque chose ne fonctionne pas
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or French. Remove addresses, coordinates and tokens from logs before posting.
+        En français ou en anglais. Retirez adresses, coordonnées et jetons des journaux avant de publier.
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: Home Assistant 2026.12.2, AROME Solar Forecast 2.0.0
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect? / Que se passe-t-il, et qu'attendiez-vous ?
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Journaux
+      render: text

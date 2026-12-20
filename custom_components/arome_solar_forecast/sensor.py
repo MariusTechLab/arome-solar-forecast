@@ -24,6 +24,7 @@ from homeassistant.util import dt as dt_util
 from . import AromeConfigEntry
 from .const import ATTRIBUTION, DOMAIN, VERSION
 from .coordinator import AromeForecastCoordinator, ForecastData
+from .model import METHODS
 from .forecast import covers_day, local_slot_label, day_energy, energy_between, half_hours, peak, power_at, quarter_hours
 
 
@@ -133,12 +134,24 @@ CORRECTION = AromeSensorDescription(
     suggested_display_precision=2, value=lambda d, now: None)
 
 
+LEARNING = AromeSensorDescription(
+    key="method", translation_key="method", entity_category=EntityCategory.DIAGNOSTIC,
+    device_class=SensorDeviceClass.ENUM, options=list(METHODS), value=lambda d, now: None)
+
+
+MULTI = AromeSensorDescription(
+    key="multi", translation_key="multi", **ENERGY, value=lambda d, now: None)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: AromeConfigEntry,
                             async_add_entities: AddEntitiesCallback) -> None:
     coordinator = entry.runtime_data
     entities: list[SensorEntity] = [AromeSensor(coordinator, entry, description) for description in SENSORS]
     if coordinator.auto_enabled:
         entities.append(AromeCorrectionSensor(coordinator, entry, CORRECTION))
+    if coordinator.learner:
+        entities.append(AromeLearningSensor(coordinator, entry, LEARNING))
+        entities.append(AromeMultiSensor(coordinator, entry, MULTI))
     async_add_entities(entities)
 
 
@@ -149,7 +162,7 @@ class AromeSensor(CoordinatorEntity[AromeForecastCoordinator], SensorEntity):
     _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     # Large forecast lists are exposed to templates but kept out of the database.
-    _unrecorded_attributes = frozenset({"detailedForecast", "detailedForecast15"})
+    _unrecorded_attributes = frozenset({"detailedForecast", "detailedForecast15", "detailedForecast15_tomorrow"})
 
     def __init__(self, coordinator: AromeForecastCoordinator, entry: AromeConfigEntry,
                  description: AromeSensorDescription) -> None:
@@ -223,3 +236,77 @@ class AromeCorrectionSensor(AromeSensor):
         if c.correction_error:
             attributes["last_error"] = c.correction_error
         return attributes
+
+
+class AromeLearningSensor(AromeSensor):
+    """Method used for today; scores of every method in the attributes."""
+
+    _unrecorded_attributes = frozenset({"scores_14_days", "scores_live", "excluded_recent", "satellite_hours"})
+
+    @property
+    def native_value(self) -> str | None:
+        return self.coordinator.learner.chosen["same_day"]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        learner = self.coordinator.learner
+        models = learner.models
+        scores = learner.score_tables()
+        attributes: dict[str, Any] = {
+            "method_tomorrow": learner.chosen["day_ahead"],
+            "satellite_nowcast": learner.nowcast,
+            # Hours really corrected by the satellite, for the charts: they go back to the chosen method afterwards.
+            "satellite_hours": [
+                {"start": dt_util.utc_from_timestamp(int(t)).isoformat(),
+                 "end": dt_util.utc_from_timestamp(int(t) + 3600).isoformat(),
+                 "without_kw": v[0], "with_kw": v[1]}
+                for t, v in sorted(learner.satellite.items(), key=lambda item: int(item[0]))
+            ],
+            "forced_method": learner.forced,
+            "learned_days": models.days if models else 0,
+            "learned_until": models.until if models else None,
+            "evaluated_days": len(learner.records),
+            "updated": learner.updated.isoformat() if learner.updated else None,
+            "training_seconds": round(learner.duration, 1) if learner.duration else None,
+            # Daylight hours left out of learning and scoring (sensor gap, outage...).
+            "excluded_hours": models.excluded if models else {},
+            "excluded_recent": [
+                f"{dt_util.as_local(dt_util.utc_from_timestamp(ts)):%d/%m %H:00} {reason}"
+                for ts, reason in (models.excluded_recent if models else [])
+            ],
+            # Hourly mean absolute error (kW), mean daily error (%), bias (%), by horizon.
+            "scores_14_days": scores["replay_14d"],
+            "scores_live": scores["live_all"],
+        }
+        if learner.error:
+            attributes["last_error"] = learner.error
+        if learner.live_error:
+            attributes["live_error"] = learner.live_error
+        return attributes
+
+
+class AromeMultiSensor(AromeSensor):
+    """Multi-model forecast for today, tomorrow in the attributes, whichever method is in use."""
+
+    @property
+    def _curve(self):
+        return self.coordinator.learner.multi_curve
+
+    @property
+    def available(self) -> bool:
+        return super().available and bool(self._curve)
+
+    @property
+    def native_value(self) -> float | None:
+        return round(day_energy(self._curve, _day(dt_util.now()), _tz()), 2) if self._curve else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if not self._curve:
+            return None
+        now = dt_util.now()
+        return {
+            "energy_tomorrow": round(day_energy(self._curve, _day(now, 1), _tz()), 2),
+            "detailedForecast15": quarter_hours(self._curve, _day(now), _tz()),
+            "detailedForecast15_tomorrow": quarter_hours(self._curve, _day(now, 1), _tz()),
+        }

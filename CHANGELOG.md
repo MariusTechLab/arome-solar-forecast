@@ -1,5 +1,71 @@
 # Changelog
 
+## 2.0.0
+
+**When you update**: if the automatic correction is enabled, the learning starts
+by itself. The first training runs in the background and can take about 8 minutes
+on a Raspberry Pi 4; the forecast stays available meanwhile. To keep the 1.x
+behaviour, choose "Correction factors only (1.x)" in "Forecast method".
+
+
+- Learned forecast, with the automatic correction enabled: three new methods
+  learned every night from the production history, next to the correction
+  factors:
+  - physical model: direct and diffuse light on each roof plane, one factor
+    of the direct part per UTC hour (shading) and one of the diffuse part;
+  - machine learning: gradient boosting on the AROME variables (direct and
+    diffuse irradiance, cloud layers, temperature, wind, humidity), ICON-D2,
+    sun position and the physical model;
+  - satellite nowcast: the same plus the Meteosat observation of the previous
+    hour, for the current hour.
+- Every night each method is replayed on the last 14 days with models trained
+  only on the days before, and the best recent hourly error is used, for
+  today and for tomorrow separately. New option "Forecast method" to force
+  one.
+- Evaluation log: the replay of each day, and the forecasts of every method
+  saved at 07:00 (today) and 20:00 (tomorrow), scored once the production is
+  known.
+- New diagnostic sensor "Forecast method" (method used, scores of every
+  method) and new action `get_history` (evaluation log, scores, learned
+  parameters, hourly production).
+- New tool `tools/replay.py`: replays every method on your own history with
+  the integration's code, to compare methods offline.
+- Walk-forward test on a real installation (24 days): hourly error 0.189 kW
+  with the correction factors, 0.176 kW physical model, 0.168 kW machine
+  learning, 0.151 kW one hour ahead with the satellite.
+- Bad hours left out of learning and scoring, instead of whole days: missing
+  production statistics, the catch-up hour after a gap, values above the
+  inverter limit, and outages (almost no production while the satellite saw
+  sun). Shown in the sensor attributes.
+- New option "Forecasts to compare": other forecast sensors (Solcast, Helios
+  Forecast...) are saved with ours at 07:00 and 20:00 and scored the same way
+  in `scores_live` (as `ext:<integration>`).
+- New method "multi": the median of five weather models (AROME, ECMWF IFS 9 km,
+  UK Met Office, MeteoSwiss, ICON-EU) feeds the physical fit, which is averaged
+  with the same fit refined by the ratios measured in the 60 most similar past
+  hours. It has its own sensor "Multi-model forecast", and the automatic mode
+  uses it when its recent error is the lowest. Forecasts announced over 36 days
+  on a real installation: hourly error 36 % of the production, against 44 % with
+  the correction factors and 57 % without learning (docs/benchmark.md).
+- Forecast method sensor: attribute `satellite_hours`, the hours really corrected
+  by the satellite with the value without and with it, for the charts.
+- Hourly forecast journal: what every method and the compared sensors announce
+  for the rest of the day, hour after hour, kept 14 months in one small file per
+  month (`get_history` with `journal_days`). The satellite is now scored on what
+  it really announced (`scores_live`). The journal also keeps the raw inputs: the
+  latest satellite observation every hour and the weather of every model every
+  three hours.
+- A day left out because the production sensor was down, then repaired, keeps
+  the forecasts announced that day in its scores.
+- A night without the archive of the other weather models keeps the last
+  multi-model method instead of losing it until the next night.
+- After a night without internet, the correction factors and the learning run
+  as soon as Open-Meteo answers again, instead of waiting for the next night.
+- Removing the integration entry also deletes its saved correction factors and
+  learning data from `.storage` (suggested in the HACS review).
+- Diagnostics: the location is also removed from the error messages.
+- Requires numpy (shipped with Home Assistant).
+
 ## 1.4.0
 
 - Automatic correction by time slots of 30 minutes (default), 15 minutes or

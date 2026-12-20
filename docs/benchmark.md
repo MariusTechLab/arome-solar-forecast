@@ -5,9 +5,8 @@ with `tools/benchmark.py`.
 
 ## Site and method
 
-- **Installation**: 2.9 kWp residential system, 2.3 kW inverter, 18° tilt,
-  facing south, in the south of France. Some shading early in the morning and
-  late in the afternoon.
+- **Installation**: a residential system of about 3 kWp facing south, in
+  France. Some shading early in the morning and late in the afternoon.
 - **Actual production**: hourly statistics of the inverter gateway, from late
   August to late October 2026.
 - **Forecasts**: archived runs of each weather model from the Open-Meteo
@@ -30,7 +29,7 @@ with `tools/benchmark.py`.
   scale factor absorbs orientation and shading. The benchmark tool uses the
   tilted irradiance of the orientation you declare.
 - **Metric**: mean absolute error of the daily energy, in % of the mean daily
-  production (6.1 kWh), and mean absolute hourly error in kW.
+  production, and mean absolute hourly error in kW.
 
 ## Results
 
@@ -62,7 +61,7 @@ Solcast morning forecast on **11 of 17 days**. The largest gaps were on grey
 days, where Solcast was too optimistic (e.g. 6.2 kWh forecast, 4.7 for AROME,
 3.6 actual).
 
-Averaging models did **not** help: AROME alone 17 %, AROME + GFS 17 %,
+Averaging the raw models did **not** help on these 17 days: AROME alone 17 %, AROME + GFS 17 %,
 AROME + Solcast 18 %, AROME + ICON-EU, ECMWF or ARPEGE 19 %, mean of six
 models 19 %.
 
@@ -88,12 +87,11 @@ models 19 %.
    got lower. Hourly factors (`--shading`) or Solcast's automated dampening fix
    this; a single factor (0.7 here) was too harsh at noon and too lenient in the
    evening.
-4. **Check the azimuth convention.** The Solcast site had been declared at
-   165, which Solcast reads as 15° west of south, for a roof measured at 165°
-   on a compass (15° east of south). See
-   [the conventions table](how-it-works.md#azimuth-conventions).
-5. **Better timing did not pay in autumn.** Replaying a water heater (3 kW,
-   45 min) over 16 days, starting at the best forecast window instead of
+4. **Check the azimuth convention.** Solcast and Open-Meteo do not count
+   degrees like a compass, and a wrong sign turns a roof from east to west of
+   south. See [the conventions table](how-it-works.md#azimuth-conventions).
+5. **Better timing did not pay in autumn.** Replaying a 3 kW appliance running
+   45 min over 16 days, starting at the best forecast window instead of
    "forecast peak − 15 min" made no measurable difference (between −1.2 and
    +0.2 kWh of solar energy over the period, depending on how the house load
    is counted), and a fixed 13:00 start did as well as both. A perfect
@@ -120,12 +118,91 @@ The automatic correction halves the daily error. On this site, the slot
 length barely matters; 30 minutes is the default as a compromise between
 following a moving shadow and the amount of data per slot.
 
+## Learned methods: walk-forward test (2.0)
+
+Same installation, 1 October to 1 November 2026 (24 days with complete
+production data, outages excluded). Each day is forecast with models trained
+only on the days before, from 60 days of history, by `tools/replay.py` (the
+integration's own code).
+
+| Method | Today: hourly error | Today: daily error | Bias | Tomorrow: hourly error | Tomorrow: daily error |
+|---|---|---|---|---|---|
+| AROME, no learning | 0.278 kW | 42.8 % | +35.2 % | 0.274 kW | 42.4 % |
+| Correction factors (1.x, by hour) | 0.189 kW | 24.2 % | +13.6 % | 0.193 kW | 25.1 % |
+| Physical model, direct / diffuse | 0.176 kW | 20.6 % | +5.5 % | 0.175 kW | 22.9 % |
+| Machine learning | 0.168 kW | 17.6 % | +0.5 % | 0.186 kW | 15.7 % |
+| Machine learning + satellite, one hour ahead | 0.151 kW | 13.7 % | +2.2 % | | |
+
+Findings:
+
+- The correction factors keep a +14 % bias: learned on all days, they mix
+  shading and weather errors. Splitting direct and diffuse light removes most
+  of it (physical model, +5 %).
+- Machine learning gains most on cloudy days, where AROME's clouds are the
+  main error. ICON-D2 as a second opinion matters: without it, the hourly
+  error rose from 0.162 to 0.183 kW in a preliminary test.
+- One hour ahead, the Meteosat observation of the previous hour lowers the
+  error by another 10 %.
+- For tomorrow, the machine-learning model was trained on the latest run and
+  gets the previous-day run as input: better daily totals, but worse hourly
+  values than the physical model, which is chosen.
+- The numpy gradient boosting matched scikit-learn's
+  HistGradientBoostingRegressor with the same settings (0.145 kW against
+  0.146 kW one hour ahead).
+
+The ranking between the physical model and machine learning changes from one
+fortnight to the next; this is why the integration scores both every night
+and uses the best recent one.
+
+## Multi-model method and forecasts really announced (2.0)
+
+Same installation. Two complementary tests:
+
+- **Announced**: the forecasts saved in advance by the integration, at 07:00 for
+  the same day and at 20:00 for the next one, 36 days from 13 November to 19
+  December 2026. The other integrations are read at the same times.
+- **Replayed**: 91 days from 17 September to 19 December 2026, each with models
+  trained only on the days before. Solcast and Helios Forecast cannot be
+  replayed.
+
+Mean absolute hourly error, as a share of the production:
+
+| Method | Today, announced | Tomorrow, announced | Today, replayed | Tomorrow, replayed |
+|---|---|---|---|---|
+| **Multi-model** | **36 %** | **41 %** | **22 %** | **26 %** |
+| Physical model | 43 % | 43 % | 26 % | 28 % |
+| Machine learning | 43 % | 48 % | 25 % | 31 % |
+| Correction factors (1.x) | 44 % | 45 % | 29 % | 31 % |
+| AROME, no learning | 57 % | 58 % | 44 % | 44 % |
+| Helios Forecast | 41 % | 44 % | | |
+| Solcast, no shading correction | 54 % | 56 % | | |
+
+How to read it:
+
+- **Against Helios Forecast**, the multi-model method is ahead for the same day
+  (better on 20 days of 36, and the 90 % interval of the gap excludes zero). For
+  tomorrow the gap is too small to conclude. On very grey days Helios did
+  better.
+- **The Solcast figure is not a verdict on Solcast.** Its automated dampening
+  was enabled but had not applied any correction on this site (all factors at
+  1), so the shading was missing from its forecast.
+- **On the sunniest days** (14 of 36) the simple correction factors do as well
+  as the multi-model method, which then announces about 14 % too little.
+- The five weather models were chosen on days from September to early November:
+  that part of the replay favours the multi-model method. The announced
+  forecasts do not have this bias.
+- Late autumn days produce little, so the same error in kW gives a much higher
+  percentage than in summer.
+
+Choosing every night the best method of the last 14 days, with the multi-model
+method among the candidates, lowers the replayed error by 16 % for today and 9 %
+for tomorrow (77 days). This is why the automatic mode can use it since 2.0.
+
 ## Limits of this benchmark
 
-One site, one season, 17 test days. The ranking can differ elsewhere, in
-summer, or in mountains and coastal areas. Solcast's own tuning (automated
-dampening, correct azimuth) was enabled only after the test. Run the tool on
-your own data before choosing.
+One site, late summer to December, no spring and no early summer. The ranking
+can differ elsewhere, in summer, or in mountains and coastal areas. Run the
+tool on your own data before choosing.
 
 ## Run it on your installation
 

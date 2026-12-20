@@ -27,6 +27,8 @@ from .const import (
     CONF_KWP,
     CONF_KWP_2,
     CONF_KWP_3,
+    CONF_COMPARE,
+    CONF_METHOD,
     CONF_MODEL,
     CONF_PRODUCTION_ENTITY,
     CONF_SCAN_MINUTES,
@@ -40,12 +42,14 @@ from .const import (
     DEFAULT_CELL_HEATING,
     DEFAULT_CORRECTION_MINUTES,
     DEFAULT_INVERTER_EFFICIENCY,
+    DEFAULT_METHOD,
     DEFAULT_MODEL,
     DEFAULT_SCAN_MINUTES,
     DEFAULT_SYSTEM_EFFICIENCY,
     DEFAULT_TEMP_COEFFICIENT,
     DEFAULT_TILT,
     CORRECTION_MINUTES,
+    METHOD_OPTIONS,
     DOMAIN,
     MODELS,
 )
@@ -108,6 +112,11 @@ def _system_schema(d: dict[str, Any], hass_lat: float, hass_lon: float, first_st
             selector.SelectSelector(selector.SelectSelectorConfig(
                 options=list(CORRECTION_MINUTES), translation_key="correction_minutes",
                 mode=selector.SelectSelectorMode.DROPDOWN)),
+        vol.Required(CONF_METHOD, default=d.get(CONF_METHOD, DEFAULT_METHOD)):
+            selector.SelectSelector(selector.SelectSelectorConfig(
+                options=list(METHOD_OPTIONS), translation_key="method", mode=selector.SelectSelectorMode.DROPDOWN)),
+        vol.Optional(CONF_COMPARE, description={"suggested_value": d.get(CONF_COMPARE, [])}):
+            selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", multiple=True)),
         vol.Required(CONF_SCAN_MINUTES, default=d.get(CONF_SCAN_MINUTES, DEFAULT_SCAN_MINUTES)):
             _number(10, 60, 5, "min"),
     })

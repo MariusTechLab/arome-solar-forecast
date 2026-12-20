@@ -3,7 +3,7 @@
 from typing import Final
 
 DOMAIN: Final = "arome_solar_forecast"
-VERSION: Final = "1.4.0"
+VERSION: Final = "2.0.0"
 API_URL: Final = "https://api.open-meteo.com/v1/forecast"
 ARCHIVE_URL: Final = "https://previous-runs-api.open-meteo.com/v1/forecast"
 ATTRIBUTION: Final = "Weather data by Open-Meteo.com (CC BY 4.0), model by Météo-France"
@@ -28,6 +28,8 @@ CONF_SCAN_MINUTES: Final = "scan_minutes"
 CONF_AUTO_CORRECTION: Final = "auto_correction"
 CONF_PRODUCTION_ENTITY: Final = "production_entity"
 CONF_CORRECTION_MINUTES: Final = "correction_minutes"
+CONF_METHOD: Final = "method"
+CONF_COMPARE: Final = "compare_entities"
 
 ARRAY_KEYS: Final = (
     (CONF_KWP, CONF_TILT, CONF_AZIMUTH),
@@ -67,3 +69,7 @@ AUTO_DAYS: Final = 14
 AUTO_RUN_TIME: Final = (3, 17)
 DEFAULT_CORRECTION_MINUTES: Final = 30
 CORRECTION_MINUTES: Final = ("15", "30", "60")
+
+# Forecast method with a production sensor: "auto" uses the best recent score.
+DEFAULT_METHOD: Final = "auto"
+METHOD_OPTIONS: Final = ("auto", "correction", "physical", "ml", "multi")

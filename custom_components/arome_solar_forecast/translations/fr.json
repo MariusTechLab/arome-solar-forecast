@@ -58,7 +58,9 @@
           "scan_minutes": "Intervalle de mise à jour",
           "auto_correction": "Correction automatique",
           "production_entity": "Capteur de production",
-          "correction_minutes": "Résolution de la correction"
+          "correction_minutes": "Résolution de la correction",
+          "method": "Méthode de prévision",
+          "compare_entities": "Prévisions à comparer"
         },
         "data_description": {
           "system_efficiency": "Pertes dues à la salissure, au câblage et à la dispersion des modules (0,98 = 2 % de pertes).",
@@ -66,9 +68,11 @@
           "cell_heating": "Échauffement des cellules par W/m² : 0,025 sur châssis ouvert, 0,03 en surimposition, 0,035 en intégration au bâti.",
           "shading": "Facteurs par heure locale, par exemple 8=0.7, 16=0.5, 17=0.4. Vide = pas d'ombrage.",
           "scan_minutes": "Open-Meteo est interrogé une fois par pan de toit à chaque mise à jour.",
-          "auto_correction": "Apprend un facteur de correction pour chaque créneau à partir de la production réelle des 14 derniers jours, recalculé chaque nuit. Il remplace les facteurs d'ombrage ci-dessus en partant d'eux : aucune correction avant 3 jours de données, puis une correction progressive (environ à mi-chemin après 7 jours, aux deux tiers après 14).",
+          "auto_correction": "Apprend à partir de la production réelle, recalculé chaque nuit : facteurs de correction par créneau sur les 14 derniers jours (ils remplacent les facteurs d'ombrage ci-dessus en partant d'eux : aucun avant 3 jours de données, puis progressivement), et les méthodes apprises choisies plus bas.",
           "production_entity": "Capteur d'énergie de la production solaire (kWh, total ou du jour) ou capteur de puissance (W ou kW), avec statistiques à long terme.",
-          "correction_minutes": "Durée des créneaux qui ont chacun leur facteur. 30 ou 15 minutes suivent de plus près une ombre qui avance vite, mais utilisent les statistiques à 5 minutes, que l'enregistreur conserve 10 jours par défaut."
+          "correction_minutes": "Durée des créneaux qui ont chacun leur facteur. 30 ou 15 minutes suivent de plus près une ombre qui avance vite, mais utilisent les statistiques à 5 minutes, que l'enregistreur conserve 10 jours par défaut.",
+          "method": "Avec un capteur de production, plusieurs méthodes sont apprises chaque nuit et notées sur les 14 derniers jours : facteurs de correction, modèle physique (soleil direct et lumière diffuse, l'ombre n'agit que sur le direct), et apprentissage par boosting sur la météo (AROME et ICON-D2), avec l'observation Meteosat pour l'heure en cours. Une méthode multi-modèles (médiane de cinq modèles météo) est aussi notée et a son propre capteur. Auto prend celle qui a la plus faible erreur récente, séparément pour aujourd'hui et pour demain.",
+          "compare_entities": "Capteurs d'autres prévisions (Solcast aujourd'hui et demain, puissance maintenant de Helios Forecast...). Leurs prévisions sont enregistrées avec les nôtres à 7 h et 20 h, puis notées de la même façon une fois la production connue, dans l'attribut scores_live du capteur Méthode de prévision. Seulement les capteurs avec un attribut detailedForecast ou forecast."
         }
       }
     },
@@ -103,6 +107,15 @@
         "15": "15 minutes",
         "30": "30 minutes (recommandé)",
         "60": "1 heure"
+      }
+    },
+    "method": {
+      "options": {
+        "auto": "Automatique : meilleur score récent (recommandé)",
+        "correction": "Facteurs de correction seuls (1.x)",
+        "physical": "Modèle physique (direct / diffus)",
+        "ml": "Apprentissage automatique (boosting)",
+        "multi": "Multi-modèles (5 modèles météo)"
       }
     }
   },
@@ -149,6 +162,20 @@
       },
       "correction": {
         "name": "Facteur de correction"
+      },
+      "multi": {
+        "name": "Prévision multi-modèles"
+      },
+      "method": {
+        "name": "Méthode de prévision",
+        "state": {
+          "raw": "Sans apprentissage",
+          "correction": "Facteurs de correction",
+          "physical": "Modèle physique",
+          "ml": "Apprentissage automatique",
+          "ml_sat": "Apprentissage + satellite",
+          "multi": "Multi-modèles"
+        }
       }
     }
   },
@@ -204,11 +231,32 @@
           "description": "Heure de fin au plus tard."
         }
       }
+    },
+    "get_history": {
+      "name": "Obtenir l'historique",
+      "description": "Renvoie le journal d'évaluation des méthodes apprises (prévisions horaires et production réelle par jour), leurs scores et les paramètres appris, pour comparer les méthodes hors ligne.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Installation",
+          "description": "Facultatif s'il n'y a qu'une installation."
+        },
+        "actual_days": {
+          "name": "Historique de production",
+          "description": "Renvoie aussi la production horaire des derniers jours (kW moyen par heure UTC), pour reconstruire le jeu de données hors ligne. 0 = aucune."
+        },
+        "journal_days": {
+          "name": "Journal des prévisions",
+          "description": "Renvoie aussi le journal horaire des derniers jours : ce que chaque méthode annonçait pour le reste de la journée, heure après heure. 0 = aucun."
+        }
+      }
     }
   },
   "exceptions": {
     "no_entry": {
       "message": "Aucune installation de prévision solaire AROME chargée ne correspond à cette demande."
+    },
+    "no_learning": {
+      "message": "Les méthodes apprises nécessitent la correction automatique et un capteur de production (options de l'intégration)."
     }
   }
 }

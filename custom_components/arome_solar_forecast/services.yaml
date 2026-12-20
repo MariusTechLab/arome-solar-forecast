@@ -64,3 +64,23 @@ find_best_window:
     before:
       selector:
         time:
+get_history:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: arome_solar_forecast
+    actual_days:
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 400
+          unit_of_measurement: d
+    journal_days:
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 430
+          unit_of_measurement: d

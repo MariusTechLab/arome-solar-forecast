@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 300" width="760" height="300" font-family="system-ui,-apple-system,Segoe UI,Arial,sans-serif" role="img">
+<title>Erreur horaire, en part de la production (plus bas = mieux)</title>
+<rect width="760" height="300" rx="8" fill="#ffffff"/>
+<text x="24" y="36" font-size="18" font-weight="600" fill="#191919">Erreur horaire, en part de la production (plus bas = mieux)</text>
+<text x="24" y="58" font-size="13" fill="#666666">Prévisions annoncées à 7 h, 36 jours, une maison en France</text>
+<text x="216" y="98" text-anchor="end" font-size="14" font-weight="400" fill="#191919">AROME sans apprentissage</text>
+<path d="M228 82h452a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-452z" fill="#b4b4b4"/>
+<text x="692" y="98" font-size="14" font-weight="400" fill="#191919">57 %</text>
+<text x="216" y="138" text-anchor="end" font-size="14" font-weight="400" fill="#191919">Facteurs de correction</text>
+<path d="M228 122h348a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-348z" fill="#b4b4b4"/>
+<text x="588" y="138" font-size="14" font-weight="400" fill="#191919">44 %</text>
+<text x="216" y="178" text-anchor="end" font-size="14" font-weight="400" fill="#191919">Modèle physique</text>
+<path d="M228 162h340a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-340z" fill="#b4b4b4"/>
+<text x="580" y="178" font-size="14" font-weight="400" fill="#191919">43 %</text>
+<text x="216" y="218" text-anchor="end" font-size="14" font-weight="400" fill="#191919">Apprentissage automatique</text>
+<path d="M228 202h340a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-340z" fill="#b4b4b4"/>
+<text x="580" y="218" font-size="14" font-weight="400" fill="#191919">43 %</text>
+<text x="216" y="258" text-anchor="end" font-size="14" font-weight="600" fill="#191919">Multi-modèles</text>
+<path d="M228 242h284a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-284z" fill="#257de0"/>
+<text x="524" y="258" font-size="14" font-weight="600" fill="#191919">36 %</text>
+<line x1="228" y1="76" x2="228" y2="270" stroke="#c8c8c8"/></svg>

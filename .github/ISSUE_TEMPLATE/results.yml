@@ -1,0 +1,34 @@
+name: Share your results / Partager vos résultats
+description: How accurate is the forecast on your roof? / La prévision est-elle juste chez vous ?
+title: "[Results] "
+labels: ["results"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or French. Do not post your address, coordinates or the output of `get_history` (it contains your location).
+        En français ou en anglais. Ne publiez ni adresse, ni coordonnées, ni la réponse de `get_history` (elle contient votre position).
+  - type: input
+    id: region
+    attributes:
+      label: Region / Région
+      description: A large area is enough, for example "Brittany". / Une grande zone suffit, par exemple « Bretagne ».
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Panels / Panneaux
+      description: Rounded power, direction, shading. / Puissance arrondie, direction, ombrage.
+      placeholder: about 3 kWp, south, trees in the evening
+  - type: textarea
+    id: scores
+    attributes:
+      label: Scores
+      description: The `scores_live` attribute of the Forecast method sensor. / L'attribut `scores_live` du capteur Méthode de prévision.
+    validations:
+      required: true
+  - type: textarea
+    id: comment
+    attributes:
+      label: Comments / Remarques

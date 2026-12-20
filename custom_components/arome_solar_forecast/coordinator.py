@@ -1,4 +1,4 @@
-"""Data update coordinator: one Open-Meteo request per roof plane."""
+"""Data update coordinator: one Open-Meteo request per roof plane, then the learned methods."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    AUTO_RUN_TIME,
     API_URL,
     ARRAY_KEYS,
     CONF_AUTO_CORRECTION,
@@ -25,6 +26,8 @@ from .const import (
     CONF_CELL_HEATING,
     CONF_INVERTER_EFFICIENCY,
     CONF_INVERTER_KW,
+    CONF_COMPARE,
+    CONF_METHOD,
     CONF_MODEL,
     CONF_PRODUCTION_ENTITY,
     CONF_SCAN_MINUTES,
@@ -35,6 +38,7 @@ from .const import (
     DEFAULT_CELL_HEATING,
     DEFAULT_CORRECTION_MINUTES,
     DEFAULT_INVERTER_EFFICIENCY,
+    DEFAULT_METHOD,
     DEFAULT_MODEL,
     DEFAULT_SCAN_MINUTES,
     DEFAULT_SYSTEM_EFFICIENCY,
@@ -46,6 +50,7 @@ from .const import (
     VERSION,
 )
 from .correction import compute_correction
+from . import model as M
 from .forecast import (
     AutoCorrection,
     PvArray,
@@ -56,6 +61,7 @@ from .forecast import (
     parse_shading,
     request_params,
 )
+from .learning import Learner
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -103,6 +109,9 @@ class ForecastData:
     stale: bool = False
 
 
+CATCH_UP_RETRY = timedelta(hours=1)  # nightly work missed: retry at most this often
+
+
 class AromeForecastCoordinator(DataUpdateCoordinator[ForecastData]):
     """Fetches the forecast and computes the PV curve."""
 
@@ -123,6 +132,15 @@ class AromeForecastCoordinator(DataUpdateCoordinator[ForecastData]):
         self.correction_error: str | None = None
         self._store: Store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
         self._session = async_get_clientsession(hass)
+        # Learned methods (physical model, gradient boosting, satellite nowcast)
+        # use the same production sensor as the automatic correction.
+        self.learner: Learner | None = None
+        self._learning_lock = asyncio.Lock()
+        self._catch_up_tried: datetime | None = None
+        if self.auto_enabled and self.production_entity:
+            self.learner = Learner(hass, entry.entry_id, self.latitude, self.longitude, self.system,
+                                   self.production_entity, str(entry_value(entry, CONF_METHOD, DEFAULT_METHOD)),
+                                   list(entry_value(entry, CONF_COMPARE, []) or []))
 
     def _apply_correction(self, correction: AutoCorrection, updated: datetime) -> None:
         self.correction = correction
@@ -133,6 +151,8 @@ class AromeForecastCoordinator(DataUpdateCoordinator[ForecastData]):
         """Use the factors saved by the last run until the next one."""
         if not self.auto_enabled:
             return
+        if self.learner:
+            await self.learner.async_load()
         saved = await self._store.async_load()
         # Factors saved before 1.4.0 (by hour only, or by local hour before 1.3.1) are
         # ignored: they are recomputed at startup.
@@ -146,7 +166,50 @@ class AromeForecastCoordinator(DataUpdateCoordinator[ForecastData]):
             correction = AutoCorrection(tuple(saved["factors"]), slots, saved.get("days", 0), minutes)
             self._apply_correction(correction, updated)
 
-    async def async_update_correction(self, *_: Any) -> None:
+    async def async_nightly(self, *_: Any) -> None:
+        """Correction factors, then learning, then a new forecast."""
+        if not self.auto_enabled or not self.production_entity:
+            return
+        await self.async_update_correction()
+        await self.async_update_learning()
+        await self.async_request_refresh()
+
+    async def async_startup(self) -> None:
+        """At startup: the correction always, the learning only when it is missing or late."""
+        await self.async_update_correction()
+        if self.learner and self.learner.needs_run:
+            await self.async_update_learning()
+        await self.async_request_refresh()
+
+    async def async_update_learning(self) -> None:
+        if not self.learner or self._learning_lock.locked():
+            return
+        async with self._learning_lock:
+            try:
+                await self.learner.async_run(self._session)
+            except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, HomeAssistantError) as err:
+                self.learner.error = str(err)
+                _LOGGER.warning("Learning not updated, keeping the previous models: %s", err)
+
+    def _catch_up_if_late(self) -> None:
+        """After a night without internet, run the nightly work as soon as Open-Meteo answers again.
+
+        Called after a successful forecast update; retried at most every CATCH_UP_RETRY.
+        """
+        if not self.learner or self._learning_lock.locked():
+            return
+        now = dt_util.now()
+        updated = self.learner.updated and dt_util.as_local(self.learner.updated)
+        if not M.missed_night(updated, now, AUTO_RUN_TIME):
+            return
+        if self._catch_up_tried and now - self._catch_up_tried < CATCH_UP_RETRY:
+            return
+        self._catch_up_tried = now
+        _LOGGER.info("Nightly learning missed, running it now")
+        self.config_entry.async_create_background_task(self.hass, self.async_nightly(),
+                                                       f"{DOMAIN} learning catch-up")
+
+    async def async_update_correction(self) -> None:
         """Recompute the factors from the last days of production."""
         if not self.auto_enabled or not self.production_entity:
             return
@@ -171,7 +234,6 @@ class AromeForecastCoordinator(DataUpdateCoordinator[ForecastData]):
             "days": result.days,
             "updated": now.isoformat(),
         })
-        await self.async_request_refresh()
 
     async def _async_update_data(self) -> ForecastData:
         try:
@@ -188,4 +250,13 @@ class AromeForecastCoordinator(DataUpdateCoordinator[ForecastData]):
                 return ForecastData(previous.curve, previous.fetched_at, stale=True)
             raise UpdateFailed(str(err)) from err
         curve = compute_curve(self.system, responses, dt_util.get_default_time_zone())
+        if self.learner and self.learner.models:
+            try:
+                curve = await self.learner.async_live(self._session, curve)
+                self.learner.live_error = None
+            except (aiohttp.ClientError, TimeoutError, ValueError, KeyError) as err:
+                # The corrected curve is still a good forecast.
+                self.learner.live_error = str(err)
+                _LOGGER.warning("Learned methods not applied to this update: %s", err)
+        self._catch_up_if_late()
         return ForecastData(curve, dt_util.utcnow())
